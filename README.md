@@ -1,1 +1,79 @@
-# GLD-risk-dashboard
+# GLD Risk Dashboard
+
+A Python research notebook and interactive Streamlit dashboard for measuring downside risk in a long position in SPDR Gold Shares (GLD), a gold ETF. The project asks how much a GLD position could lose over one trading day, how often the estimated loss threshold was exceeded, and how the estimates change when volatility rises.
+
+The included snapshot contains 5,260 daily prices from January 3, 2006 through November 30, 2026, yielding 5,259 daily log returns. The notebook processes historical GLD prices sourced through Yahoo Finance. The dashboard reads its exported tables and displays the forecast reference date.
+
+![Out-of-sample 99% VaR backtest for GLD](figures/08_backtest_var99.png)
+
+## What the dashboard shows
+
+| Tab | What you can explore |
+| --- | --- |
+| **Overview** | GLD's price and daily returns, sample size, and daily and annualized volatility. |
+| **VaR and ES** | Compare full-sample risk estimates with a GARCH-t forecast for the next trading day. Change the confidence level or position size to see the dollar impact. |
+| **Backtest** | Compare actual daily returns with each model's VaR threshold. Inspect breach dates, counts and statistical test results. |
+| **Stress and sensitivity** | Compare historical drawdowns, hypothetical daily shocks and volatility multipliers. Explore sensitivity to confidence, tail thickness and backtest window length. |
+
+## How risk is measured
+
+**Value at Risk (VaR)** is a loss threshold. A calibrated one-day 99% VaR should be exceeded on about 1% of trading days over time. **Expected Shortfall (ES)** estimates the average loss in the tail beyond that threshold under the selected model.
+
+The notebook estimates risk from empirical historical returns, a fitted normal distribution, and Monte Carlo draws from a normal distribution. It also fits GARCH(1,1) models with normal and Student-t innovations. GARCH updates the volatility estimate as new returns arrive. Student-t innovations allow more probability in the far tails than normal innovations at the same variance.
+
+The out-of-sample backtest uses a rolling 1,000-trading-day window and refits the GARCH models every 20 trading days. It evaluates 4,259 forecasts against observed returns. The Kupiec test checks breach frequency, the Christoffersen independence test checks whether breaches cluster, and the conditional coverage test combines the two. These tests evaluate VaR. ES validation is outside the scope of this backtest.
+
+## Findings from the included snapshot
+
+- **The distribution has heavy tails.** Daily return volatility was 1.17%, and the worst daily log return was −10.84%. At 99% confidence, historical ES was about $45,200 for a $1 million position, compared with about $30,500 under the fitted normal distribution.
+- **Backtest performance depends on confidence.** At 95%, GARCH normal recorded 226 breaches against about 213 expected. At 99%, GARCH-t recorded 52 against about 43 expected, while the rolling normal benchmark recorded 84. The frequency and independence tests did not reject GARCH normal at 95% or GARCH-t at 99% at the 5% significance level.
+- **Elevated volatility materially changes next-day risk.** The GARCH-t forecast estimated 1.87% daily volatility and roughly $46,800 in 99% VaR for a $1 million position. Doubling forecast volatility in the stress scenario raised that VaR to roughly $91,900.
+
+Full-sample estimates summarize the historical distribution. Next-day forecasts are conditional on volatility at the snapshot date. The estimates cover a single long GLD position over one trading day. Scenario probabilities are model estimates, and the forecasts will change when the data are refreshed.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| [`app.py`](app.py) | Streamlit application and dashboard controls |
+| [`gold.ipynb`](gold.ipynb) | Data preparation, model estimation, backtesting and scenario analysis |
+| [`data/`](data/) | Price and return snapshots, forecasts, backtest results and scenario tables |
+| [`figures/`](figures/) | Plots exported by the notebook |
+| [`requirements.txt`](requirements.txt) | Python dependencies for running the dashboard |
+
+## Run locally
+
+Use Python 3.11 or newer. From the project root, run:
+
+```sh
+python -m venv .venv
+```
+
+Activate the environment with `.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in a POSIX shell. Then run:
+
+```sh
+python -m pip install -r requirements.txt
+python -m streamlit run app.py
+```
+
+The app reads the committed CSV snapshots in `data/`. It requires no API key or live market data. Dates in the dashboard identify the snapshot used for the forecast.
+
+## Regenerate the data
+
+In the notebook kernel, install the analysis dependencies with `%pip install yfinance pandas numpy scipy statsmodels matplotlib arch`. Run the analysis cells in order from `gold.ipynb` with the project root as the working directory. Use the kernel installation command for dependencies and skip the notebook's legacy bare `pip install arch` cell. The analysis downloads GLD data via Yahoo Finance and writes tables to `data/` and charts to `figures/`.
+
+The exported dollar estimates use a base long position of USD 1 million. The app rescales those estimates for the selected position size. Percentage VaR and ES are in log-return units. The backtest evaluates VaR coverage and independence.
+
+## Publish on GitHub
+
+The CSVs in `data/` are required for the dashboard to open from a fresh clone. Create an empty repository on GitHub, then run these commands from the project root with your repository URL.
+
+```sh
+git init -b main
+git add app.py README.md requirements.txt .gitignore gold.ipynb data figures
+git commit -m "Add GLD risk dashboard"
+git remote add origin https://github.com/YOUR-USERNAME/YOUR-REPOSITORY.git
+git push -u origin main
+```
+
+For Streamlit Community Cloud, select that repository and set the entry point to `app.py`.
