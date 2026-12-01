@@ -34,13 +34,21 @@ def money(value):
     return f"${value:,.0f}"
 
 
+def format_return_period(years):
+    if years > 1_000_000:
+        return "Over 1 million years"
+    if years < 0.01:
+        return "<0.01"
+    return f"{years:,.2f}".rstrip("0").rstrip(".")
+
+
 st.set_page_config(page_title="GLD Risk Dashboard", layout="wide")
 prices = load("gold_prices").set_index("Date").sort_index()
 returns = load("gold_returns").set_index("Date").sort_index()
 prices.index = pd.to_datetime(prices.index)
 returns.index = pd.to_datetime(returns.index)
 returns["Daily log return (%)"] = returns["log_return"] * 100
-stats = load("summary_stats").set_index("Unnamed: 0")["value"]
+stats = load("summary_stats").rename(columns={"Unnamed: 0": "metric"}).set_index("metric")["value"]
 
 st.title("GLD Risk Dashboard")
 st.caption(f"SPDR Gold Shares · Data through {prices.index[-1]:%Y-%m-%d}")
@@ -48,6 +56,13 @@ confidence = st.sidebar.radio("Confidence level", [0.95, 0.99], index=1, format_
 position = st.sidebar.number_input("Long position (USD)", min_value=0, value=1_000_000, step=10_000)
 position_scale = position / 1_000_000
 level = round(confidence * 100)
+
+with st.expander("Method & limitations"):
+    st.markdown(
+        "- The analysis covers one gold ETF (GLD) and a one-trading-day VaR and ES horizon.\n"
+        "- Backtesting evaluates VaR breach frequency and independence. ES has no backtest here.\n"
+        "- The 2008 crisis predates the out-of-sample backtest. Historical scenario dates are approximate."
+    )
 
 overview, risk_tab, backtest, scenarios = st.tabs(
     ["Overview", "VaR and ES", "Backtest", "Stress and sensitivity"]
@@ -85,6 +100,34 @@ with risk_tab:
     st.dataframe(comparison.rename_axis("Model").round(2))
 
 with backtest:
+    results = load("backtest_results")
+    selected_results = results.loc[results["confidence"].eq(confidence)].set_index("model")
+    p_values = {
+        "kupiec_p": "Kupiec p-value",
+        "indep_p": "Independence p-value",
+        "cond_cov_p": "Conditional coverage p-value",
+    }
+    summary = selected_results[["breaches", "expected", *p_values]].copy()
+    summary["Result"] = summary[list(p_values)].ge(0.05).all(axis=1).map(
+        {True: "Not rejected", False: "Rejected"}
+    )
+    summary.index = summary.index.map(MODELS)
+    summary = summary.rename_axis("Model").reset_index()
+    st.subheader(f"{level}% VaR backtest comparison")
+    st.caption("A model is flagged if any of the three tests rejects at the 5% significance level.")
+    st.dataframe(
+        summary,
+        hide_index=True,
+        column_config={
+            "breaches": "Observed breaches",
+            "expected": st.column_config.NumberColumn("Expected breaches", format="%.1f"),
+            **{
+                key: st.column_config.NumberColumn(label, format="%.3g")
+                for key, label in p_values.items()
+            },
+        },
+    )
+
     model = st.selectbox("Backtest model", ["garch_t", "garch_normal", "hist", "normal"], format_func=MODELS.get)
     thresholds = load("backtest_var").set_index("Date")
     thresholds.index = pd.to_datetime(thresholds.index)
@@ -94,8 +137,7 @@ with backtest:
     st.line_chart(chart)
     st.scatter_chart(breaches["Daily log return (%)"])
     st.caption("The second chart shows days when the observed return fell below the VaR threshold.")
-    results = load("backtest_results")
-    row = results.loc[results["confidence"].eq(confidence) & results["model"].eq(model)].iloc[0]
+    row = selected_results.loc[model]
     actual, expected, rate = st.columns(3)
     actual.metric("Observed breaches", f"{row['breaches']:,}")
     expected.metric("Expected breaches", f"{row['expected']:,.1f}")
@@ -122,7 +164,14 @@ with scenarios:
     st.subheader("Hypothetical daily shocks")
     shocks = load("stress_hypothetical").set_index("shock_pct")
     shocks["pnl_usd"] *= position_scale
-    st.dataframe(shocks[["pnl_usd", "prob_garch_t", "prob_normal"]])
+    periods = {
+        "return_period_years_garch_t": "GARCH-t return period (years)",
+        "return_period_years_normal": "Normal return period (years)",
+    }
+    for column in periods:
+        shocks[column] = shocks[column].map(format_return_period)
+    st.caption("Return periods are model estimates at the forecast volatility.")
+    st.dataframe(shocks[["pnl_usd", *periods]].rename(columns=periods))
     st.subheader(f"Volatility stress at {level}% confidence")
     selected_stress[["VaR_usd", "ES_usd"]] *= position_scale
     st.line_chart(selected_stress.set_index("vol_multiplier")[["VaR_usd", "ES_usd"]])
@@ -132,6 +181,7 @@ with scenarios:
         sensitivity = load("sens_confidence")
         sensitivity["confidence_pct"] = sensitivity["confidence"] * 100
         metric = st.radio("Risk measure", ["VaR_pct", "ES_pct"], horizontal=True)
+        st.caption("Historical and normal estimates use the full sample. GARCH-t is conditional on volatility at the forecast date.")
         st.line_chart(sensitivity.pivot(index="confidence_pct", columns="model", values=metric).rename(columns=MODELS))
     elif view == "Tail thickness":
         tails = load("sens_nu").set_index("nu")[[f"VaR{level}_pct", f"ES{level}_pct"]]
