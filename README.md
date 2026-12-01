@@ -2,7 +2,7 @@
 
 A Python research notebook and interactive Streamlit dashboard for measuring downside risk in a long position in SPDR Gold Shares (GLD), a gold ETF. The project asks how much a GLD position could lose over one trading day, how often the estimated loss threshold was exceeded, and how the estimates change when volatility rises.
 
-The included snapshot contains 5,260 daily prices from January 3, 2006 through November 30, 2026, yielding 5,259 daily log returns. The notebook processes historical GLD prices sourced through Yahoo Finance. The dashboard reads its exported tables and displays the forecast reference date.
+The included snapshot contains 5,259 daily prices from January 3, 2006 through November 27, 2026, yielding 5,258 daily log returns. The November 30 row was excluded because the original export was recorded before the session closed. The notebook processes historical GLD prices sourced through Yahoo Finance. The dashboard reads its exported tables and displays the forecast reference date.
 
 ![Out-of-sample 99% VaR backtest for GLD](figures/08_backtest_var99.png)
 
@@ -21,13 +21,13 @@ The included snapshot contains 5,260 daily prices from January 3, 2006 through N
 
 The notebook estimates risk from empirical historical returns, a fitted normal distribution, and Monte Carlo draws from a normal distribution. It also fits GARCH(1,1) models with normal and Student-t innovations. GARCH updates the volatility estimate as new returns arrive. Student-t innovations allow more probability in the far tails than normal innovations at the same variance.
 
-The out-of-sample backtest uses a rolling 1,000-trading-day window and refits the GARCH models every 20 trading days. It evaluates 4,259 forecasts against observed returns. The Kupiec test checks breach frequency, the Christoffersen independence test checks whether breaches cluster, and the conditional coverage test combines the two. These tests evaluate VaR. ES validation is outside the scope of this backtest.
+The out-of-sample backtest uses a rolling 1,000-trading-day window and refits the GARCH models every 20 trading days. It evaluates 4,258 forecasts against observed returns. The Kupiec test checks breach frequency, the Christoffersen independence test checks whether breaches cluster, and the conditional coverage test combines the two. These tests evaluate VaR. ES validation is outside the scope of this backtest.
 
 ## Findings from the included snapshot
 
 - **The distribution has heavy tails.** Daily return volatility was 1.17%, and the worst daily log return was −10.84%. At 99% confidence, historical ES was about $45,200 for a $1 million position, compared with about $30,500 under the fitted normal distribution.
 - **Backtest performance depends on confidence.** At 95%, GARCH normal recorded 226 breaches against about 213 expected. At 99%, GARCH-t recorded 52 against about 43 expected, while the rolling normal benchmark recorded 84. The frequency and independence tests did not reject GARCH normal at 95% or GARCH-t at 99% at the 5% significance level.
-- **Elevated volatility materially changes next-day risk.** The GARCH-t forecast estimated 1.87% daily volatility and roughly $46,800 in 99% VaR for a $1 million position. Doubling forecast volatility in the stress scenario raised that VaR to roughly $91,900.
+- **Elevated volatility materially changes next-day risk.** The GARCH-t forecast estimated 1.91% daily volatility and roughly $48,000 in 99% VaR for a $1 million position. Doubling forecast volatility in the stress scenario raised that VaR to roughly $94,100.
 
 Full-sample estimates summarize the historical distribution. Next-day forecasts are conditional on volatility at the snapshot date. The estimates cover a single long GLD position over one trading day. Scenario probabilities are model estimates, and the forecasts will change when the data are refreshed.
 
@@ -60,7 +60,9 @@ The app reads the committed CSV snapshots in `data/`. It requires no API key or 
 
 ## Regenerate the data
 
-In the notebook kernel, install the analysis dependencies with `%pip install yfinance pandas numpy scipy statsmodels matplotlib arch`. Run the analysis cells in order from `gold.ipynb` with the project root as the working directory. Use the kernel installation command for dependencies and skip the notebook's legacy bare `pip install arch` cell. The analysis downloads GLD data via Yahoo Finance and writes tables to `data/` and charts to `figures/`.
+In the notebook kernel, install the analysis dependencies with `%pip install yfinance pandas numpy scipy statsmodels matplotlib arch tzdata`. Restart the kernel and use **Run All** in `gold.ipynb` with the project root as the working directory. By default, the notebook uses the committed `data/gold_prices.csv` snapshot and regenerates tables in `data/` and plots in `figures/`.
+
+To refresh the snapshot from Yahoo Finance, set `REFRESH_PRICES = True` in the first cell before running the notebook. The download excludes the current New York calendar date, so the latest session becomes eligible on the following New York date. Update the snapshot dates and findings in this README after refreshing.
 
 The exported dollar estimates use a base long position of USD 1 million. The app rescales those estimates for the selected position size. Percentage VaR and ES are in log-return units. The backtest evaluates VaR coverage and independence.
 
